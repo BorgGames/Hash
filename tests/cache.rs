@@ -275,7 +275,8 @@ fn concurrent_read_write_produces_no_corruption() {
 #[test]
 fn inserts_over_tcp() {
     let dir = TempDir::new().unwrap();
-    let cache = Arc::new(Writer::open(dir.path(), BLOCK_SIZE, 64).unwrap());
+    // room for all blocks, so that none of them gets evicted before it is read
+    let cache = Arc::new(Writer::open(dir.path(), BLOCK_SIZE, 128).unwrap());
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let address = listener.local_addr().unwrap();
     thread::spawn(move || serve(listener, cache));

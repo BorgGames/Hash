@@ -118,16 +118,27 @@ pub(crate) fn load_bytes(words: &[AtomicU64], offset: usize, out: &mut [u8]) {
     {
         head.copy_from_slice(&word[skip..][..head.len()]);
     }
-    for (chunk, word) in body.chunks_mut(8).zip(words) {
-        chunk.copy_from_slice(&word[..chunk.len()]);
+    // fixed size chunks are much faster to copy
+    let (chunks, tail) = body.as_chunks_mut::<8>();
+    for (chunk, word) in chunks.iter_mut().zip(&mut words) {
+        *chunk = word;
+    }
+    if !tail.is_empty()
+        && let Some(word) = words.next()
+    {
+        tail.copy_from_slice(&word[..tail.len()]);
     }
 }
 
 pub(crate) fn store_bytes(words: &[AtomicU64], content: &[u8]) {
-    for (word, chunk) in words.iter().zip(content.chunks(8)) {
+    let (chunks, tail) = content.as_chunks::<8>();
+    for (word, chunk) in words.iter().zip(chunks) {
+        word.store(u64::from_ne_bytes(*chunk), Relaxed);
+    }
+    if !tail.is_empty() {
         let mut bytes = [0; 8];
-        bytes[..chunk.len()].copy_from_slice(chunk);
-        word.store(u64::from_ne_bytes(bytes), Relaxed);
+        bytes[..tail.len()].copy_from_slice(tail);
+        words[chunks.len()].store(u64::from_ne_bytes(bytes), Relaxed);
     }
 }
 
