@@ -204,6 +204,30 @@ fn changing_geometry_retires_the_old_file() {
 }
 
 #[test]
+fn rejects_a_crashed_file_replaced_by_the_running_writer() {
+    let dir = TempDir::new().unwrap();
+    Writer::open(dir.path(), BLOCK_SIZE, 16)
+        .unwrap()
+        .close()
+        .unwrap();
+    // What a reader sees, if it maps a crashed file right before a writer replaces it:
+    // the state (at offset 12) is retired, and the clean flag (at offset 24) is not set
+    let mut file = File::options()
+        .write(true)
+        .open(dir.path().join("cache.hash"))
+        .unwrap();
+    for (offset, value) in [(12, 2u32), (24, 0)] {
+        file.seek(SeekFrom::Start(offset)).unwrap();
+        file.write_all(&value.to_ne_bytes()).unwrap();
+    }
+    // the lock of the writer, which has recovered the replacement
+    let ready = File::open(dir.path().join("cache.ready")).unwrap();
+    ready.lock().unwrap();
+
+    assert!(Reader::open(dir.path()).is_err());
+}
+
+#[test]
 fn only_one_writer() {
     let dir = TempDir::new().unwrap();
     let _cache = Writer::open(dir.path(), BLOCK_SIZE, 16).unwrap();

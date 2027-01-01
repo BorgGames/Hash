@@ -32,7 +32,10 @@ impl Reader {
         let table = Table::open(MmapOptions::new().map_raw_read_only(&file)?)?;
         // A crash of the whole system may leave the file partially written. Only trust
         // a file that was closed properly, or that a running writer has recovered.
-        if table.header().clean.load(Relaxed) == 0 && !is_recovered(dir)? {
+        if table.header().clean.load(Relaxed) == 0
+            // the writer holding the lock may have replaced this file: check that second
+            && (!is_recovered(dir)? || table.header().state.load(Relaxed) == RETIRED)
+        {
             return Err(io::Error::other(
                 "the cache was not closed properly, a writer must recover it",
             ));

@@ -15,6 +15,9 @@ cargo run --release --bin hashd -- [CACHE_DIR [SIZE_IN_BYTES]]
 By default `hashd` keeps 64 GiB of 16 KiB blocks in the `Borg/Hash/Cache` subdirectory of
 the local application data directory, and listens on `127.0.0.1:16384`.
 
+On Linux and macOS disk space is only taken as the cache fills up. Make sure there is
+enough of it, as `hashd` crashes if the disk gets full.
+
 ```rust
 use borg_hash::{Client, DEFAULT_PORT, Reader, default_dir};
 
@@ -73,13 +76,18 @@ of its hash as a little endian integer, modulo the number of buckets.
 
 Sequence numbers are odd while the writer is modifying. Readers must:
 
-1. Read the bucket sequence, and walk the chain (at most slot count steps).
-2. For a matching slot, read its sequence, copy the block, and check that the sequence
-   did not change. Otherwise start over.
+1. Read the bucket sequence, starting over if it is odd, and walk the chain (at most slot
+   count steps).
+2. For every slot, read its sequence **before** its size and hash, skipping the slot if the
+   sequence is odd. If the slot is not empty and the hash matches, copy the block, and check
+   that the slot sequence is still the same. Start over if it changed.
 3. On a miss, check that the bucket sequence did not change. Otherwise start over.
 
 Use acquire ordering after loading a sequence number or a link, and an acquire fence
 before checking that a sequence number did not change.
 
-After a hit set byte `i` of `cache.used` to 1. If `clean` is 0, the file can only be
-trusted while a writer holds an exclusive lock on `cache.ready`.
+After a hit set byte `i` of `cache.used` to 1.
+
+If `clean` is 0 when opening the file, only use it if a writer holds an exclusive lock
+(`flock` on Unix, `LockFileEx` on Windows) on `cache.ready`, and `state`, read after checking
+the lock, is not 2.
